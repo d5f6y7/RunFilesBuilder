@@ -32,9 +32,22 @@ jobs:
         run: |
           mkdir -p downloads
           cd downloads
-          # 下载依赖ipk
-          curl -L -o passwall_packages_ipk_x86_64.zip https://github.com/wkccd/storage/releases/download/pw/passwall_packages_ipk_x86_64.zip
-          curl -L -o passwall_packages_ipk_aarch64_cortex-a53.zip https://github.com/wkccd/storage/releases/download/pw/passwall_packages_ipk_aarch64_cortex-a53.zip
+          # 依赖包从官方 SourceForge feed 拉取最新版（feed 随上游每日构建；不再使用 wkccd/storage 的旧包）
+          FEED="https://master.dl.sourceforge.net/project/openwrt-passwall-build/releases/packages-24.10"
+          DEPS="chinadns-ng dns2socks geoview hysteria ipt2socks microsocks naiveproxy shadow-tls shadowsocks-rust-sslocal shadowsocks-rust-ssserver shadowsocksr-libev-ssr-local shadowsocksr-libev-ssr-redir shadowsocksr-libev-ssr-server simple-obfs-client sing-box tcping v2ray-geoip v2ray-geosite v2ray-plugin xray-core xray-plugin"
+          for arch in x86_64 aarch64_cortex-a53; do
+            mkdir -p "deps_${arch}"
+            curl -sSL --retry 3 "${FEED}/${arch}/passwall_packages/Packages" -o "deps_${arch}/Packages"
+            for pkg in $DEPS; do
+              file=$(grep -A15 "^Package: ${pkg}$" "deps_${arch}/Packages" | grep -m1 "^Filename: " | cut -d' ' -f2)
+              if [ -z "$file" ]; then
+                echo "ERROR: ${pkg} not found in ${FEED}/${arch}/passwall_packages"
+                exit 1
+              fi
+              echo "-> ${arch}: ${file}"
+              curl -sSL --retry 3 -o "deps_${arch}/${file}" "${FEED}/${arch}/passwall_packages/${file}"
+            done
+          done
           # 下载主程序luci
           curl -LO "$(
             curl -s https://api.github.com/repos/Openwrt-Passwall/openwrt-passwall/releases/latest \
@@ -51,14 +64,12 @@ jobs:
       - name: Organize files for x86_64
         run: |
           mkdir -p passwall_x86_64/depends passwall_x86_64/main
-          unzip downloads/passwall_packages_ipk_x86_64.zip -d passwall_x86_64/depends
-          rm downloads/passwall_packages_ipk_x86_64.zip
+          cp downloads/deps_x86_64/*.ipk passwall_x86_64/depends/
           cp downloads/23*.ipk passwall_x86_64/main/
       - name: Organize files for aarch64_cortex-a53
         run: |
           mkdir -p passwall_aarch64/depends passwall_aarch64/main
-          unzip downloads/passwall_packages_ipk_aarch64_cortex-a53.zip -d passwall_aarch64/depends
-          rm downloads/passwall_packages_ipk_aarch64_cortex-a53.zip
+          cp downloads/deps_aarch64_cortex-a53/*.ipk passwall_aarch64/depends/
           cp downloads/23*.ipk passwall_aarch64/main/
 
       - name: Create install.sh scripts
