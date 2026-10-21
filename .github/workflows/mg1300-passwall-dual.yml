@@ -4,7 +4,7 @@
 # Inputs are pinned and verified:
 #  - luci-app-passwall 26.10.16 (22.03 build) from OpenWrt-Passwall release 26.10.16-2
 #  - sing-box 1.14.3 built from official source (mipsle softfloat, OpenWrt tags)
-#  - xray-core 26.10.17 from the official XTLS prebuilt zip (mips32le softfloat),
+#  - xray-core 26.10.21 from the official XTLS prebuilt zip (mips32le softfloat),
 #    repacked into xray-core / xray-geodata ipks exactly like the local build
 #  - small deps from GL official feeds (v22.03.4) and ImmortalWrt 23.05.4
 #  - kmods from GL official kmod feed (kernel 5.10.176, vermagic matches stock fw)
@@ -22,7 +22,7 @@ permissions:
 env:
   PW_VER: "26.10.16"
   SB_VER: "1.14.3"
-  XR_VER: "26.10.17"
+  XR_VER: "26.10.21"
 
 jobs:
   build:
@@ -128,7 +128,7 @@ jobs:
       - name: Build xray ipks (official XTLS prebuilt)
         run: |
           curl -sfL --retry 3 -o xray.zip "https://github.com/XTLS/Xray-core/releases/download/v${XR_VER}/Xray-linux-mips32le.zip"
-          echo "9ad6e49a48b55a71ec2976f3893f506cd96f11ae4ac672b28f179adff5a25a11  xray.zip" | sha256sum -c -
+          echo "1e9953aecee4024d9da6427a42929817b53d1660f5122ec6b22629e11cab4012  xray.zip" | sha256sum -c -
           mkdir -p xr-src
           unzip -o xray.zip -d xr-src
           file xr-src/xray_softfloat
@@ -137,38 +137,38 @@ jobs:
           install -m 0755 xr-src/xray_softfloat xr-core/data/usr/bin/xray
           cat > xr-core/control/control <<'EOF'
           Package: xray-core
-          Version: 26.10.17-1
+          Version: 26.10.21-1
           Architecture: mipsel_24kc
           Maintainer: XTLS
           Section: net
           Priority: optional
-          Description: Xray-core v26.10.17 (official XTLS prebuilt, linux-mips32le softfloat)
+          Description: Xray-core v26.10.21 (official XTLS prebuilt, linux-mips32le softfloat)
            Packaged from the official Xray-core release binary for FPU-less MIPS
            (MT7621/mipsel_24kc). Static binary, no library dependencies.
-          Source: https://github.com/XTLS/Xray-core/releases/tag/v26.10.17
+          Source: https://github.com/XTLS/Xray-core/releases/tag/v26.10.21
           EOF
           echo "2.0" > xr-core/debian-binary
           (cd xr-core/control && tar --numeric-owner --owner=0 --group=0 -czf ../control.tar.gz .)
           (cd xr-core/data && tar --numeric-owner --owner=0 --group=0 -czf ../data.tar.gz .)
-          (cd xr-core && ar rcs ../work/dl/xray-core_26.10.17-1_mipsel_24kc.ipk debian-binary control.tar.gz data.tar.gz)
+          (cd xr-core && ar rcs ../work/dl/xray-core_26.10.21-1_mipsel_24kc.ipk debian-binary control.tar.gz data.tar.gz)
           # xray-geodata ipk
           mkdir -p xr-geo/control xr-geo/data/usr/share/xray
           install -m 0644 xr-src/geoip.dat xr-src/geosite.dat xr-geo/data/usr/share/xray/
           cat > xr-geo/control/control <<'EOF'
           Package: xray-geodata
-          Version: 26.10.17-1
+          Version: 26.10.21-1
           Architecture: all
           Maintainer: XTLS
           Section: net
           Priority: optional
-          Description: Xray geoip/geosite data files v26.10.17 (official release bundle)
+          Description: Xray geoip/geosite data files v26.10.21 (official release bundle)
            Installs geoip.dat and geosite.dat into /usr/share/xray/.
-          Source: https://github.com/XTLS/Xray-core/releases/tag/v26.10.17
+          Source: https://github.com/XTLS/Xray-core/releases/tag/v26.10.21
           EOF
           echo "2.0" > xr-geo/debian-binary
           (cd xr-geo/control && tar --numeric-owner --owner=0 --group=0 -czf ../control.tar.gz .)
           (cd xr-geo/data && tar --numeric-owner --owner=0 --group=0 -czf ../data.tar.gz .)
-          (cd xr-geo && ar rcs ../work/dl/xray-geodata_26.10.17-1_all.ipk debian-binary control.tar.gz data.tar.gz)
+          (cd xr-geo && ar rcs ../work/dl/xray-geodata_26.10.21-1_all.ipk debian-binary control.tar.gz data.tar.gz)
           ls -la work/dl
 
       - name: Assemble .run package
@@ -195,7 +195,7 @@ jobs:
 
             装法：把 .run 传上路由器，chmod +x 后直接运行；装过 sing-box 版的机器可以直接跑这个包升级（已装的包自动跳过，只补 xray 部分）。说明见 d5f6y7/passwall 仓库 mg1300-dual/README.md。
 
-            组成：luci-app-passwall 26.10.16（官方 22.03 构建）+ sing-box 1.14.3（官方源码自编，mipsle softfloat）+ xray-core 26.10.17（XTLS 官方 mips32le softfloat 预编译）+ xray-geodata + GL 官方源小依赖与 kmod + ImmortalWrt 源小工具。协议：对 full.sh 的 9 个组合覆盖 8/9（新增 VLESS+XHTTP+REALITY，走 Xray 类型）；仍不行的是 NaiveProxy 与 SSR。
+            组成：luci-app-passwall 26.10.16（官方 22.03 构建）+ sing-box 1.14.3（官方源码自编，mipsle softfloat）+ xray-core 26.10.21（XTLS 官方 mips32le softfloat 预编译）+ xray-geodata + GL 官方源小依赖与 kmod + ImmortalWrt 源小工具。协议：对 full.sh 的 9 个组合覆盖 8/9（新增 VLESS+XHTTP+REALITY，走 Xray 类型）；仍不行的是 NaiveProxy 与 SSR。
           files: |
             work/*.run
             work/*.tar.gz
