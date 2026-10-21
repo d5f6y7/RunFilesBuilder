@@ -1,0 +1,201 @@
+#=================================================
+# Build the GL-MG1300 (stock firmware 4.10.x) PassWall v1
+# dual-core (sing-box + xray) offline .run package.
+# Inputs are pinned and verified:
+#  - luci-app-passwall 26.10.16 (22.03 build) from OpenWrt-Passwall release 26.10.16-2
+#  - sing-box 1.14.3 built from official source (mipsle softfloat, OpenWrt tags)
+#  - xray-core 26.10.17 from the official XTLS prebuilt zip (mips32le softfloat),
+#    repacked into xray-core / xray-geodata ipks exactly like the local build
+#  - small deps from GL official feeds (v22.03.4) and ImmortalWrt 23.05.4
+#  - kmods from GL official kmod feed (kernel 5.10.176, vermagic matches stock fw)
+# Installer scripts come from d5f6y7/passwall (mg1300-dual/).
+#=================================================
+
+name: Make MG1300 Passwall run file (dual-core)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PW_VER: "26.10.16"
+  SB_VER: "1.14.3"
+  XR_VER: "26.10.17"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout RunFilesBuilder
+        uses: actions/checkout@v4
+
+      - name: Checkout passwall repo (installer scripts)
+        uses: actions/checkout@v4
+        with:
+          repository: d5f6y7/passwall
+          path: passwall-src
+
+      - name: Prepare work dir
+        run: |
+          mkdir -p work/dl sb-src
+          cp passwall-src/mg1300-dual/install.sh passwall-src/mg1300-dual/stub.sh passwall-src/mg1300-dual/build.sh work/
+          chmod +x work/*.sh
+
+      - name: Download ipks (GL official feeds)
+        run: |
+          cd work/dl
+          GLPKG="https://fw.gl-inet.com/releases/v22.03.4/packages-4.2/mipsel_24kc/packages"
+          for f in coreutils-base64_9.0-2_mipsel_24kc.ipk coreutils-nohup_9.0-2_mipsel_24kc.ipk libyaml_0.2.5-1_mipsel_24kc.ipk lyaml_6.2.7-2_mipsel_24kc.ipk; do
+            curl -sfL --retry 3 -O "$GLPKG/$f"
+          done
+          GLKMOD="https://fw.gl-inet.com/releases/v22.03.4/kmod-4.10.0/mg1300"
+          for f in kmod-nf-socket_5.10.176-1_mipsel_24kc.ipk kmod-nft-socket_5.10.176-1_mipsel_24kc.ipk kmod-nft-tproxy_5.10.176-1_mipsel_24kc.ipk kmod-netlink-diag_5.10.176-1_mipsel_24kc.ipk; do
+            curl -sfL --retry 3 -O "$GLKMOD/$f"
+          done
+
+      - name: Download ipks (ImmortalWrt 23.05.4)
+        run: |
+          cd work/dl
+          IW="https://downloads.immortalwrt.org/releases/23.05.4/packages/mipsel_24kc/packages"
+          for f in chinadns-ng_2025.08.09-1_mipsel_24kc.ipk dns2socks_2.1-2_mipsel_24kc.ipk ipt2socks_1.1.4-2_mipsel_24kc.ipk microsocks_1.0.5-1_mipsel_24kc.ipk tcping_2020-07-04-db910183-1_mipsel_24kc.ipk; do
+            curl -sfL --retry 3 -O "$IW/$f"
+          done
+
+      - name: Download luci-app-passwall (22.03 build)
+        run: |
+          cd work/dl
+          PW="https://github.com/OpenWrt-Passwall/openwrt-passwall/releases/download/26.10.16-2"
+          curl -sfL --retry 3 -o luci-app-passwall_26.10.16_all.ipk "$PW/22.03-_luci-app-passwall_26.10.16_all.ipk"
+          curl -sfL --retry 3 -o luci-i18n-passwall-zh-cn_26.10.16_all.ipk "$PW/22.03-_luci-i18n-passwall-zh-cn_26.10.16_all.ipk"
+          ls -la
+
+      - name: Download sing-box source
+        run: |
+          curl -sfL --retry 3 -o sb.tar.gz "https://github.com/SagerNet/sing-box/archive/refs/tags/v${SB_VER}.tar.gz"
+          tar -xzf sb.tar.gz -C sb-src --strip-components=1
+          ls sb-src
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: sb-src/go.mod
+          cache: false
+
+      - name: Build sing-box (mipsle softfloat)
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: mipsle
+          GOMIPS: softfloat
+          GOPROXY: "https://proxy.golang.org,direct"
+          GOFLAGS: "-mod=mod"
+        run: |
+          cd sb-src
+          go build -trimpath \
+            -ldflags "-s -w -buildid= -X github.com/sagernet/sing-box/constant.Version=${SB_VER}" \
+            -tags "with_gvisor,with_quic,with_utls,with_clash_api,with_wireguard" \
+            -o "$GITHUB_WORKSPACE/work/sing-box.bin" ./cmd/sing-box
+          file "$GITHUB_WORKSPACE/work/sing-box.bin"
+          ls -la "$GITHUB_WORKSPACE/work/sing-box.bin"
+
+      - name: Pack sing-box ipk
+        run: |
+          mkdir -p sbpkg/control sbpkg/data/usr/bin
+          install -m 0755 work/sing-box.bin sbpkg/data/usr/bin/sing-box
+          cat > sbpkg/control/control <<'EOF'
+          Package: sing-box
+          Version: 1.14.3-1
+          Depends: libc, ca-bundle, kmod-inet-diag, kmod-netlink-diag, kmod-tun
+          Architecture: mipsel_24kc
+          Maintainer: SagerNet
+          Section: net
+          Priority: optional
+          Description: sing-box 1.14.3 (latest stable), self-built from official source
+           for mipsel_24kc softfloat with OpenWrt package tags:
+           with_gvisor, with_quic, with_utls, with_clash_api, with_wireguard.
+           Binary only; PassWall manages it directly.
+          Source: https://github.com/SagerNet/sing-box/releases/tag/v1.14.3
+          EOF
+          echo "2.0" > sbpkg/debian-binary
+          (cd sbpkg/control && tar --numeric-owner --owner=0 --group=0 -czf ../control.tar.gz .)
+          (cd sbpkg/data && tar --numeric-owner --owner=0 --group=0 -czf ../data.tar.gz .)
+          (cd sbpkg && tar --numeric-owner --owner=0 --group=0 -czf ../work/dl/sing-box_1.14.3-1_mipsel_24kc.ipk ./debian-binary ./control.tar.gz ./data.tar.gz)
+          ls -la work/dl
+
+      - name: Build xray ipks (official XTLS prebuilt)
+        run: |
+          curl -sfL --retry 3 -o xray.zip "https://github.com/XTLS/Xray-core/releases/download/v${XR_VER}/Xray-linux-mips32le.zip"
+          echo "9ad6e49a48b55a71ec2976f3893f506cd96f11ae4ac672b28f179adff5a25a11  xray.zip" | sha256sum -c -
+          mkdir -p xr-src
+          unzip -o xray.zip -d xr-src
+          file xr-src/xray_softfloat
+          # xray-core ipk (uses the softfloat binary, like the local build)
+          mkdir -p xr-core/control xr-core/data/usr/bin
+          install -m 0755 xr-src/xray_softfloat xr-core/data/usr/bin/xray
+          cat > xr-core/control/control <<'EOF'
+          Package: xray-core
+          Version: 26.10.17-1
+          Architecture: mipsel_24kc
+          Maintainer: XTLS
+          Section: net
+          Priority: optional
+          Description: Xray-core v26.10.17 (official XTLS prebuilt, linux-mips32le softfloat)
+           Packaged from the official Xray-core release binary for FPU-less MIPS
+           (MT7621/mipsel_24kc). Static binary, no library dependencies.
+          Source: https://github.com/XTLS/Xray-core/releases/tag/v26.10.17
+          EOF
+          echo "2.0" > xr-core/debian-binary
+          (cd xr-core/control && tar --numeric-owner --owner=0 --group=0 -czf ../control.tar.gz .)
+          (cd xr-core/data && tar --numeric-owner --owner=0 --group=0 -czf ../data.tar.gz .)
+          (cd xr-core && ar rcs ../work/dl/xray-core_26.10.17-1_mipsel_24kc.ipk debian-binary control.tar.gz data.tar.gz)
+          # xray-geodata ipk
+          mkdir -p xr-geo/control xr-geo/data/usr/share/xray
+          install -m 0644 xr-src/geoip.dat xr-src/geosite.dat xr-geo/data/usr/share/xray/
+          cat > xr-geo/control/control <<'EOF'
+          Package: xray-geodata
+          Version: 26.10.17-1
+          Architecture: all
+          Maintainer: XTLS
+          Section: net
+          Priority: optional
+          Description: Xray geoip/geosite data files v26.10.17 (official release bundle)
+           Installs geoip.dat and geosite.dat into /usr/share/xray/.
+          Source: https://github.com/XTLS/Xray-core/releases/tag/v26.10.17
+          EOF
+          echo "2.0" > xr-geo/debian-binary
+          (cd xr-geo/control && tar --numeric-owner --owner=0 --group=0 -czf ../control.tar.gz .)
+          (cd xr-geo/data && tar --numeric-owner --owner=0 --group=0 -czf ../data.tar.gz .)
+          (cd xr-geo && ar rcs ../work/dl/xray-geodata_26.10.17-1_all.ipk debian-binary control.tar.gz data.tar.gz)
+          ls -la work/dl
+
+      - name: Assemble .run package
+        run: |
+          cd work
+          ./build.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: passwall-mg1300-dual-26.10.16
+          path: |
+            work/*.run
+            work/*.tar.gz
+          if-no-files-found: error
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mg1300-dual-26.10.16
+          name: "PassWall v1 dual-core (sing-box + xray) for GL-MG1300 stock firmware"
+          body: |
+            GL-MG1300（Mango 2）原厂固件 4.10.x（OpenWrt 22.03.4 / mipsel_24kc / 内核 5.10.176）专用离线包 —— **双内核版**，与仅 sing-box 版（mg1300-sb-26.10.16）分开，两者不要混用。由本仓库工作流自动构建。
+
+            装法：把 .run 传上路由器，chmod +x 后直接运行；装过 sing-box 版的机器可以直接跑这个包升级（已装的包自动跳过，只补 xray 部分）。说明见 d5f6y7/passwall 仓库 mg1300-dual/README.md。
+
+            组成：luci-app-passwall 26.10.16（官方 22.03 构建）+ sing-box 1.14.3（官方源码自编，mipsle softfloat）+ xray-core 26.10.17（XTLS 官方 mips32le softfloat 预编译）+ xray-geodata + GL 官方源小依赖与 kmod + ImmortalWrt 源小工具。协议：对 full.sh 的 9 个组合覆盖 8/9（新增 VLESS+XHTTP+REALITY，走 Xray 类型）；仍不行的是 NaiveProxy 与 SSR。
+          files: |
+            work/*.run
+            work/*.tar.gz
