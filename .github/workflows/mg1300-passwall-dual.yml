@@ -150,7 +150,7 @@ jobs:
           echo "2.0" > xr-core/debian-binary
           (cd xr-core/control && tar --numeric-owner --owner=0 --group=0 -czf ../control.tar.gz .)
           (cd xr-core/data && tar --numeric-owner --owner=0 --group=0 -czf ../data.tar.gz .)
-          (cd xr-core && ar rcs ../work/dl/xray-core_26.10.21-1_mipsel_24kc.ipk debian-binary control.tar.gz data.tar.gz)
+          (cd xr-core && tar --numeric-owner --owner=0 --group=0 -czf ../work/dl/xray-core_26.10.21-1_mipsel_24kc.ipk ./debian-binary ./control.tar.gz ./data.tar.gz)
           # xray-geodata ipk
           mkdir -p xr-geo/control xr-geo/data/usr/share/xray
           install -m 0644 xr-src/geoip.dat xr-src/geosite.dat xr-geo/data/usr/share/xray/
@@ -168,7 +168,7 @@ jobs:
           echo "2.0" > xr-geo/debian-binary
           (cd xr-geo/control && tar --numeric-owner --owner=0 --group=0 -czf ../control.tar.gz .)
           (cd xr-geo/data && tar --numeric-owner --owner=0 --group=0 -czf ../data.tar.gz .)
-          (cd xr-geo && ar rcs ../work/dl/xray-geodata_26.10.21-1_all.ipk debian-binary control.tar.gz data.tar.gz)
+          (cd xr-geo && tar --numeric-owner --owner=0 --group=0 -czf ../work/dl/xray-geodata_26.10.21-1_all.ipk ./debian-binary ./control.tar.gz ./data.tar.gz)
           ls -la work/dl
 
       - name: Assemble .run package
@@ -199,3 +199,4 @@ jobs:
           files: |
             work/*.run
             work/*.tar.gz
+
